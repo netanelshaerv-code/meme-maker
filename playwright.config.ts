@@ -11,7 +11,7 @@ export default defineConfig({
   use: { ...device, baseURL: 'http://localhost:5199' },
   webServer: [
     { command: 'npm run dev', url: 'http://localhost:5199', reuseExistingServer: true },
-    { command: 'npm run build && npm run preview', url: 'http://localhost:5200', reuseExistingServer: true, timeout: 120_000 },
+    { command: 'npm run build && npm run preview', url: 'http://localhost:5200', reuseExistingServer: false, timeout: 120_000 },
   ],
   projects: [
     { name: 'default', testIgnore: /pwa\.spec\.ts/ },
