@@ -11,6 +11,14 @@
     "e2e": "playwright test"
   },
   "dependencies": {
+    "@fontsource/anton": "^5.3.1",
+    "@fontsource/arimo": "^5.3.1",
+    "@fontsource/bebas-neue": "^5.3.1",
+    "@fontsource/heebo": "^5.3.1",
+    "@fontsource/montserrat": "^5.3.1",
+    "@fontsource/poppins": "^5.3.1",
+    "@fontsource/rubik": "^5.3.1",
+    "@fontsource/secular-one": "^5.3.1",
     "@preact/signals": "^2.11.4",
     "idb": "^8.0.4",
     "mediabunny": "^1.66.5",
