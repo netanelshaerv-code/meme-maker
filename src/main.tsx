@@ -9,7 +9,7 @@ import { getMediaBlob, getMediaMeta, getThumb } from './media/db';
 import { exportProject } from './media/exporter';
 import { planAudio } from './media/audioMix';
 import { saveVideo } from './media/share';
-import { detectEncoderFullRange, setColrFullRange } from './media/colorRange';
+import { detectEncoderFullRange, detectEncoderRange, setColrFullRange } from './media/colorRange';
 import { addText, appendMedia, createProject, setTransition, updateClip, updateText } from './model/ops';
 import { makeFixture } from './dev/fixtures';
 import './ui/styles.css';
@@ -36,6 +36,7 @@ installDebugApi({
   updateText,
   updateClip,
   detectEncoderFullRange,
+  detectEncoderRange,
   setColrFullRange,
 });
 // e2e re-opens exported files with Mediabunny. DEV only: registering the whole namespace in production

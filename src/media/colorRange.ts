@@ -58,30 +58,81 @@ export function setColrFullRange(bytes: Uint8Array, fullRange: boolean): number 
   return patched;
 }
 
-/** Decodes one H.264 frame and returns the raw luma (plane 0, before any colour conversion) at its centre. */
-async function centreLuma(chunk: EncodedVideoChunk, config: VideoDecoderConfig): Promise<number> {
+/** Decides from the white sample: limited range codes white as 235, full range as 255. */
+export function isFullRangeSample(sample: number): boolean {
+  return sample >= FULL_RANGE_WHITE_MIN;
+}
+
+export interface EncoderRange {
+  fullRange: boolean;
+  /** The white level that was read (0-255), or -1 when the measurement failed. */
+  sample: number;
+  /** yuv: raw luma of an 8-bit YUV frame. rgb: red of the frame drawn to a 2D canvas. error: not measured. */
+  via: 'yuv' | 'rgb' | 'error';
+}
+
+export interface DetectOptions {
+  /** Test only: read the RGB path even when the frame is YUV. Never cached. */
+  forceRgb?: boolean;
+}
+
+/**
+ * An explicit full-range BT.709 colour space instead of the encoder's own tag, which is the wrong one on Safari.
+ * Full range keeps the coded white level when the frame is converted to RGB: white Y = 235 stays 235, not 255.
+ */
+function calibrationDecoderConfig(encoder: VideoDecoderConfig): VideoDecoderConfig {
+  return {
+    codec: encoder.codec,
+    description: encoder.description,
+    codedWidth: encoder.codedWidth ?? CANVAS.width,
+    codedHeight: encoder.codedHeight ?? CANVAS.height,
+    colorSpace: { primaries: 'bt709', transfer: 'bt709', matrix: 'bt709', fullRange: true },
+  };
+}
+
+/** Raw luma (plane 0, before any colour conversion) at the centre of an 8-bit YUV frame. */
+async function centreLuma(frame: VideoFrame): Promise<number> {
+  const data = new Uint8Array(frame.allocationSize());
+  const [luma] = await frame.copyTo(data); // copies the visible rect
+  const { width, height } = frame.visibleRect!;
+  return data[luma.offset + Math.floor(height / 2) * luma.stride + Math.floor(width / 2)];
+}
+
+/** Red at the centre of the frame, drawn to a small 2D canvas: for frames whose planes cannot be read as YUV. */
+function centreRed(frame: VideoFrame): number {
+  const crop = 8;
+  const ctx = new OffscreenCanvas(crop, crop).getContext('2d')!;
+  const x = Math.max(0, Math.floor(frame.displayWidth / 2) - crop / 2);
+  const y = Math.max(0, Math.floor(frame.displayHeight / 2) - crop / 2);
+  ctx.drawImage(frame, x, y, crop, crop, 0, 0, crop, crop);
+  return ctx.getImageData(crop / 2, crop / 2, 1, 1).data[0];
+}
+
+/** Decodes one H.264 frame and reads its white level at the centre. */
+async function centreSample(
+  chunk: EncodedVideoChunk,
+  encoder: VideoDecoderConfig,
+  forceRgb: boolean,
+): Promise<Omit<EncoderRange, 'fullRange'>> {
   const frames: VideoFrame[] = [];
   // Errors also reject flush(), which is awaited below.
   const decoder = new VideoDecoder({ output: (f) => frames.push(f), error: () => {} });
   try {
-    decoder.configure(config);
+    decoder.configure(calibrationDecoderConfig(encoder));
     decoder.decode(chunk);
     await decoder.flush();
     const frame = frames[0];
     if (!frame) throw new Error('no decoded frame');
-    if (!YUV_8BIT.test(frame.format ?? '')) throw new Error(`unexpected frame format ${frame.format}`);
-    const data = new Uint8Array(frame.allocationSize());
-    const [luma] = await frame.copyTo(data); // copies the visible rect
-    const { width, height } = frame.visibleRect!;
-    return data[luma.offset + Math.floor(height / 2) * luma.stride + Math.floor(width / 2)];
+    if (!forceRgb && YUV_8BIT.test(frame.format ?? '')) return { sample: await centreLuma(frame), via: 'yuv' };
+    return { sample: centreRed(frame), via: 'rgb' };
   } finally {
     for (const f of frames) f.close();
     if (decoder.state !== 'closed') decoder.close();
   }
 }
 
-/** Encodes one white 1080x1920 frame exactly as the exporter does and returns its raw luma. */
-async function encodedWhiteLuma(): Promise<number> {
+/** Encodes one white 1080x1920 frame exactly as the exporter does and reads back its white level. */
+async function encodedWhiteSample(forceRgb: boolean): Promise<Omit<EncoderRange, 'fullRange'>> {
   const canvas = new OffscreenCanvas(CANVAS.width, CANVAS.height);
   const ctx = canvas.getContext('2d')!;
   ctx.fillStyle = '#ffffff';
@@ -109,22 +160,36 @@ async function encodedWhiteLuma(): Promise<number> {
     throw e;
   }
   if (!first.chunk || !first.config) throw new Error('no encoded frame');
-  return centreLuma(first.chunk, first.config);
+  return centreSample(first.chunk, first.config, forceRgb);
 }
 
-let detection: Promise<boolean> | undefined;
-
-/**
- * Whether this browser's H.264 encoder writes full-range YUV for canvas frames. Measured once per session.
- * If the measurement fails, assumes full range (the tag Mediabunny writes anyway).
- */
-export function detectEncoderFullRange(): Promise<boolean> {
-  detection ??= encodedWhiteLuma().then(
-    (y) => y >= FULL_RANGE_WHITE_MIN,
+function measure(forceRgb: boolean): Promise<EncoderRange> {
+  return encodedWhiteSample(forceRgb).then(
+    ({ sample, via }) => ({ fullRange: isFullRangeSample(sample), sample, via }),
     (e) => {
       console.warn('Cannot detect the video encoder colour range; keeping the full-range tag.', e);
-      return true;
+      return { fullRange: true, sample: -1, via: 'error' };
     },
   );
+}
+
+let detection: Promise<EncoderRange> | undefined;
+
+/**
+ * What this browser's H.264 encoder writes for canvas frames: full-range or limited-range YUV. A successful
+ * measurement is kept for the session. A failed one assumes full range (the tag Mediabunny writes anyway) and is
+ * not kept, so the next call measures again.
+ */
+export function detectEncoderRange(options: DetectOptions = {}): Promise<EncoderRange> {
+  if (options.forceRgb) return measure(true);
+  detection ??= measure(false).then((range) => {
+    if (range.via === 'error') detection = undefined;
+    return range;
+  });
   return detection;
+}
+
+/** Whether this browser's H.264 encoder writes full-range YUV for canvas frames. See detectEncoderRange. */
+export async function detectEncoderFullRange(): Promise<boolean> {
+  return (await detectEncoderRange()).fullRange;
 }

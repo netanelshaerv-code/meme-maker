@@ -1,5 +1,6 @@
 import { useState } from 'preact/hooks';
 import { makeFixture, type FixtureSpec } from '../../dev/fixtures';
+import { detectEncoderRange, type EncoderRange } from '../../media/colorRange';
 import { ExportUnsupportedError, exportProject } from '../../media/exporter';
 import { importFiles } from '../../media/import';
 import { saveVideo } from '../../media/share';
@@ -17,7 +18,7 @@ const WHITE_FLASH: Transition = { type: 'whiteFlash', duration: 0.3, intensity: 
 type Status =
   | { step: 'idle' }
   | { step: 'running'; progress: number }
-  | { step: 'done'; seconds: number; video: Blob }
+  | { step: 'done'; seconds: number; video: Blob; range: EncoderRange }
   | { step: 'failed'; message: string; detail: string };
 
 async function fixtureFile(spec: FixtureSpec, name: string): Promise<File> {
@@ -42,7 +43,10 @@ export function DeviceCheck() {
       p = setTransition(p, p.clips[0].id, WHITE_FLASH);
       const started = performance.now();
       const video = await exportProject(p, (progress) => setStatus({ step: 'running', progress }));
-      setStatus({ step: 'done', seconds: (performance.now() - started) / 1000, video });
+      const seconds = (performance.now() - started) / 1000;
+      // The export measured it already; a successful measurement is cached, so this does not encode again.
+      const range = await detectEncoderRange();
+      setStatus({ step: 'done', seconds, video, range });
     } catch (e) {
       setStatus(failed(e instanceof ExportUnsupportedError ? t.errNoWebCodecs : t.errExport, e));
     }
@@ -71,6 +75,12 @@ export function DeviceCheck() {
         <>
           <p>
             {t.exportTook} {status.seconds.toFixed(1)} {t.secondsUnit}
+          </p>
+          <p>
+            {t.colorRange} {status.range.fullRange ? t.rangeFull : t.rangeLimited}{' '}
+            <span dir="ltr">
+              ({status.range.sample}, {status.range.via})
+            </span>
           </p>
           <button type="button" onClick={() => save(status.video)}>
             {t.saveToGallery}

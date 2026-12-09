@@ -18,4 +18,5 @@ export const t = {
   deviceCheck: 'בדיקת מכשיר',
   runCheck: 'הרץ בדיקה', exportTook: 'זמן ייצוא:', secondsUnit: 'שניות',
   errSave: 'השמירה נכשלה. נסה שוב.',
+  colorRange: 'טווח צבע של המקודד:', rangeFull: 'מלא', rangeLimited: 'מוגבל',
 } as const;

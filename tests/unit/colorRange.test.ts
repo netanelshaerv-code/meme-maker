@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { setColrFullRange } from '../../src/media/colorRange';
+import { isFullRangeSample, setColrFullRange } from '../../src/media/colorRange';
 
 const ascii = (s: string) => Uint8Array.from(s, (c) => c.charCodeAt(0));
 const u16 = (n: number) => Uint8Array.of(n >> 8, n & 255);
@@ -72,5 +72,14 @@ describe('setColrFullRange', () => {
     expect(setColrFullRange(bytes, false)).toBe(1);
     expect(bytes[bytes.length - 1]).toBe(0x00);
     expect(bytes.slice(ftyp.length, ftyp.length + mdat.length)).toEqual(mdatBefore);
+  });
+});
+
+describe('isFullRangeSample', () => {
+  it('reads white at 245 or more as full range, below as limited range', () => {
+    expect(isFullRangeSample(255)).toBe(true); // full-range white
+    expect(isFullRangeSample(245)).toBe(true);
+    expect(isFullRangeSample(244)).toBe(false);
+    expect(isFullRangeSample(235)).toBe(false); // limited-range white
   });
 });

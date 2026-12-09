@@ -135,6 +135,8 @@ test('colr full-range flag matches the encoded luma', async ({ page }) => {
   await buildProject(page, await fixtureFiles(page, ['red', 'green']), true);
   const r = await page.evaluate(async () => {
     const mm = window.__mm as any;
+    const range = await mm.detectEncoderRange();
+    const rgb = await mm.detectEncoderRange({ forceRgb: true }); // test-only: the canvas read path
     const detected: boolean = await mm.detectEncoderFullRange();
     const blob: Blob = await mm.exportProject((window as any).__project, () => {});
 
@@ -163,14 +165,20 @@ test('colr full-range flag matches the encoded luma', async ({ page }) => {
       });
       const data = new Uint8Array(frame.allocationSize());
       const [luma] = await frame.copyTo(data);
-      const result = { detected, flags, format: frame.format, y: data[luma.offset + 60 * luma.stride + 540] };
+      const y = data[luma.offset + 60 * luma.stride + 540];
+      const result = { range, rgb, detected, flags, format: frame.format, y };
       frame.close();
       return result;
     } finally {
       input.dispose();
     }
   });
-  expect(r.detected).toBe(true); // Edge encodes canvas frames to full-range YUV
+  // Edge encodes canvas frames to full-range YUV, and both read paths must see it.
+  expect(r.range).toMatchObject({ fullRange: true, via: expect.stringMatching(/^(yuv|rgb)$/) });
+  expect(r.range.sample).toBeGreaterThanOrEqual(245);
+  expect(r.rgb).toMatchObject({ fullRange: true, via: 'rgb' });
+  expect(r.rgb.sample).toBeGreaterThanOrEqual(245);
+  expect(r.detected).toBe(true);
   expect(r.format).toMatch(/^(I4|NV12)/); // plane 0 is luma
   expect(r.flags).toHaveLength(1);
   expect((r.flags[0] & 0x80) !== 0).toBe(r.y >= 245); // flag set <=> white is coded as 255, not 235
@@ -216,4 +224,12 @@ test('saveVideo downloads when Web Share is unavailable', async ({ page }) => {
   );
   expect(result).toBe('downloaded');
   expect((await download).suggestedFilename()).toBe('meme.mp4');
+});
+
+test('device check page shows the encoder colour range after the export', async ({ page }) => {
+  await page.goto('/?mmdebug&device');
+  await page.getByRole('button', { name: 'הרץ בדיקה' }).click();
+  await expect(page.getByText('זמן ייצוא:')).toBeVisible({ timeout: 60_000 });
+  // Edge writes full-range white, read as 255 on either path.
+  await expect(page.getByText('טווח צבע של המקודד:')).toHaveText(/^טווח צבע של המקודד: מלא \(\d+, (yuv|rgb)\)$/);
 });
