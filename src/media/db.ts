@@ -98,6 +98,18 @@ export function putMedia(meta: MediaMeta, blob: Blob): Promise<void> {
   return guardWrite(async () => (await getDb()).put('media', { meta, blob }, meta.id));
 }
 
+/** Writes the media record and its thumbnail in one transaction: both are stored or neither. */
+export function putMediaWithThumb(meta: MediaMeta, blob: Blob, thumb: Blob): Promise<void> {
+  return guardWrite(async () => {
+    const tx = (await getDb()).transaction(['media', 'thumbs'], 'readwrite');
+    await Promise.all([
+      tx.objectStore('media').put({ meta, blob }, meta.id),
+      tx.objectStore('thumbs').put(thumb, meta.id),
+      tx.done,
+    ]);
+  });
+}
+
 export async function getMediaMeta(id: string): Promise<MediaMeta | undefined> {
   return (await (await getDb()).get('media', id))?.meta;
 }

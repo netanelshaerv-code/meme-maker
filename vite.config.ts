@@ -4,6 +4,9 @@ import { VitePWA } from 'vite-plugin-pwa';
 
 export default defineConfig({
   base: process.env.BASE ?? '/',
+  optimizeDeps: {
+    include: ['mediabunny', 'idb', 'preact', 'preact/hooks', 'preact/jsx-dev-runtime', 'preact/jsx-runtime', '@preact/signals'],
+  },
   plugins: [
     preact(),
     VitePWA({

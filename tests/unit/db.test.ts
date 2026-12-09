@@ -23,6 +23,17 @@ beforeEach(async () => {
   db = await import('../../src/media/db');
 });
 
+describe('putMediaWithThumb', () => {
+  it('stores the media record and its thumbnail together', async () => {
+    const blob = new Blob(['video'], { type: 'video/mp4' });
+    const thumb = new Blob(['jpeg'], { type: 'image/jpeg' });
+    await db.putMediaWithThumb(meta('m1'), blob, thumb);
+    expect(await db.getMediaMeta('m1')).toEqual(meta('m1'));
+    expect((await db.getMediaBlob('m1'))?.size).toBe(blob.size);
+    expect((await db.getThumb('m1'))?.size).toBe(thumb.size);
+  });
+});
+
 describe('projects', () => {
   it('saves and loads the same project', async () => {
     const p = projectWith(['m1'], 1000);

@@ -10,7 +10,7 @@ import {
 } from 'mediabunny';
 import { newId } from '../model/ids';
 import type { MediaMeta } from '../model/types';
-import { putMedia, putThumb } from './db';
+import { putMediaWithThumb } from './db';
 
 const MAX_LONG_SIDE = 1920;
 const THUMB_WIDTH = 160;
@@ -153,15 +153,15 @@ export async function importFiles(
       throw new Error(`Cannot import "${file.name}": ${e instanceof Error ? e.message : String(e)}`);
     }
 
-    const meta: MediaMeta = { id: newId(), ...probed };
-    await putMedia(meta, blob); // StorageFullError propagates to the caller
+    // The thumbnail is made before any write, so a failure here leaves nothing in the db.
     let thumb: Blob;
     try {
-      thumb = await makeThumbnail(blob, meta.kind);
+      thumb = await makeThumbnail(blob, probed.kind);
     } catch (e) {
       throw new Error(`Cannot import "${file.name}": ${e instanceof Error ? e.message : String(e)}`);
     }
-    await putThumb(meta.id, thumb);
+    const meta: MediaMeta = { id: newId(), ...probed };
+    await putMediaWithThumb(meta, blob, thumb); // StorageFullError propagates to the caller
 
     result.push(meta);
     onProgress?.(i + 1, files.length);

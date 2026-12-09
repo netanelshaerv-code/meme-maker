@@ -53,6 +53,19 @@ test('rotation gives display dims', async ({ page }) => {
   expect(meta).toMatchObject({ width: 720, height: 1280 });
 });
 
+test('rotated 4K portrait is downscaled to 1080x1920', async ({ page }) => {
+  const spec: FixtureSpec = { kind: 'video', width: 3840, height: 2160, seconds: 1, color: '#00ffff', rotation: 90 };
+  const meta = await importFixture(page, 'rotated4k', spec);
+  expect(meta).toMatchObject({ width: 1080, height: 1920 });
+  const stored = await page.evaluate(async (id) => {
+    const mm = window.__mm as any;
+    const blob: Blob = await mm.getMediaBlob(id);
+    const probed = await mm.probeFile(new File([blob], 'stored', { type: blob.type }));
+    return { width: probed.width, height: probed.height };
+  }, meta.id);
+  expect(stored).toEqual({ width: 1080, height: 1920 });
+});
+
 test('imports image', async ({ page }) => {
   const meta = await importFixture(page, 'yellowImg', FIX.yellowImg);
   expect(meta).toMatchObject({ kind: 'image', duration: 0, width: 800 });
