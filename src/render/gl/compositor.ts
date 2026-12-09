@@ -11,6 +11,8 @@ export interface DrawInput {
   fx: FrameFx;
   layout: FrameLayout;
   overlay: TexImageSource | null;
+  /** Bump when the overlay content changes. Undefined: the overlay is uploaded on every draw. */
+  overlayVersion?: number;
 }
 
 type Canvas = HTMLCanvasElement | OffscreenCanvas;
@@ -36,6 +38,8 @@ export class Compositor {
   private readonly clipTex: WebGLTexture;
   private readonly overlayTex: WebGLTexture;
   private readonly u: Record<string, WebGLUniformLocation | null> = {};
+  private lastOverlay: TexImageSource | null = null;
+  private lastOverlayVersion: number | undefined = undefined;
   private readonly bands = new Float32Array(BAND_COUNT);
 
   constructor(canvas: Canvas, opts: { scale?: number; preserveDrawingBuffer?: boolean } = {}) {
@@ -140,8 +144,16 @@ export class Compositor {
     if (overlay) {
       gl.enable(gl.BLEND);
       gl.bindTexture(gl.TEXTURE_2D, this.overlayTex);
-      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, overlay);
+      if (
+        input.overlayVersion === undefined ||
+        overlay !== this.lastOverlay ||
+        input.overlayVersion !== this.lastOverlayVersion
+      ) {
+        gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, overlay);
+        this.lastOverlay = overlay;
+        this.lastOverlayVersion = input.overlayVersion;
+      }
       this.setIdentityTransform({ x: 0, y: 0, w: CANVAS.width, h: CANVAS.height });
       gl.uniform1i(this.u.uMode, MODE_OVERLAY);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
@@ -165,6 +177,8 @@ export class Compositor {
     gl.deleteBuffer(this.buffer);
     gl.deleteVertexArray(this.vao);
     gl.deleteProgram(this.program);
+    // iOS Safari caps live WebGL contexts: release this one right away
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
   }
 
   private drawSolid(rect: Rect, color: [number, number, number, number]): void {
@@ -202,21 +216,28 @@ export class Compositor {
       gl.shaderSource(sh, src);
       gl.compileShader(sh);
       if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) {
-        throw new Error(`Shader compile failed: ${gl.getShaderInfoLog(sh)}`);
+        const log = gl.getShaderInfoLog(sh);
+        gl.deleteShader(sh);
+        throw new Error(`Shader compile failed: ${log}`);
       }
       return sh;
     };
+    const shaders: WebGLShader[] = [];
     const program = gl.createProgram()!;
-    const vs = compile(gl.VERTEX_SHADER, VERTEX_SRC);
-    const fs = compile(gl.FRAGMENT_SHADER, FRAGMENT_SRC);
-    gl.attachShader(program, vs);
-    gl.attachShader(program, fs);
-    gl.linkProgram(program);
-    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-      throw new Error(`Program link failed: ${gl.getProgramInfoLog(program)}`);
+    try {
+      shaders.push(compile(gl.VERTEX_SHADER, VERTEX_SRC));
+      shaders.push(compile(gl.FRAGMENT_SHADER, FRAGMENT_SRC));
+      for (const sh of shaders) gl.attachShader(program, sh);
+      gl.linkProgram(program);
+      if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+        throw new Error(`Program link failed: ${gl.getProgramInfoLog(program)}`);
+      }
+    } catch (e) {
+      gl.deleteProgram(program);
+      throw e;
+    } finally {
+      for (const sh of shaders) gl.deleteShader(sh);
     }
-    gl.deleteShader(vs);
-    gl.deleteShader(fs);
     return program;
   }
 }
