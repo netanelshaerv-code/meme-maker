@@ -29,8 +29,6 @@ export class ExportUnsupportedError extends Error {
 }
 
 const FPS = CANVAS.fps;
-/** A total like 5.0000000001 s must not add a frame at t = total, where no clip plays. */
-const FRAME_EPSILON = 1e-6;
 
 async function assertCanEncode(): Promise<void> {
   const [video, audio] = await Promise.all([
@@ -56,16 +54,18 @@ async function loadBlob(id: string): Promise<Blob> {
   return blob;
 }
 
-/** The scene of every output frame; frame f is at f/30 s. */
+/**
+ * The scene of every output frame; frame f is at f/30 s. Rounding keeps the last frame at least half a
+ * frame before the end, so it always finds a clip.
+ */
 function resolveFrames(p: Project): Scene[] {
-  const count = Math.ceil(totalDuration(p) * FPS - FRAME_EPSILON);
+  const count = Math.max(1, Math.round(totalDuration(p) * FPS));
   const scenes: Scene[] = [];
   for (let f = 0; f < count; f++) {
     const scene = resolveScene(p, f / FPS);
     if (!scene) throw new Error('empty project');
     scenes.push(scene);
   }
-  if (scenes.length === 0) throw new Error('empty project');
   return scenes;
 }
 
@@ -123,7 +123,8 @@ export async function exportProject(
   await ensureFontsLoaded();
   const overlay = createOverlay();
   const layout = layoutFrame(p.template, barTextHeight(p, overlay.measure));
-  const mix = await renderMix(planAudio(p, metas), totalDuration(p), async (item) =>
+  // The sound lasts exactly as long as the frames, so both tracks end together.
+  const mix = await renderMix(planAudio(p, metas), scenes.length / FPS, async (item) =>
     loadAudioSegment(await loadBlob(item.mediaId), item.sourceStart, item.sourceEnd),
   );
 

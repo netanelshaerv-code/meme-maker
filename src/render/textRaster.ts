@@ -9,6 +9,7 @@ type Ctx = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 const LINE_HEIGHT = 1.2;
 const WATERMARK_SIZE = 44;
 const WATERMARK_INSET = 40;
+const WATERMARK_OUTLINE = 6;
 
 type Fitted = { layer: TextLayer; lines: string[]; size: number; height: number };
 
@@ -58,17 +59,20 @@ function drawWatermark(ctx: Ctx, layout: FrameLayout, wm: Watermark): void {
   const v = layout.video;
   const left = wm.position.endsWith('left');
   const top = wm.position.startsWith('top');
+  const x = left ? v.x + WATERMARK_INSET : v.x + v.w - WATERMARK_INSET;
+  const y = top ? v.y + WATERMARK_INSET : v.y + v.h - WATERMARK_INSET;
   ctx.save();
   ctx.font = `${FONTS.poppins.weight} ${WATERMARK_SIZE}px ${fontStack('poppins')}`;
-  ctx.fillStyle = '#ffffff';
   ctx.globalAlpha = wm.opacity;
   ctx.textAlign = left ? 'left' : 'right';
   ctx.textBaseline = top ? 'top' : 'bottom';
-  ctx.fillText(
-    wm.text,
-    left ? v.x + WATERMARK_INSET : v.x + v.w - WATERMARK_INSET,
-    top ? v.y + WATERMARK_INSET : v.y + v.h - WATERMARK_INSET,
-  );
+  // A dark outline under the white fill keeps the name readable on light video and on a white background.
+  ctx.lineJoin = 'round';
+  ctx.lineWidth = WATERMARK_OUTLINE;
+  ctx.strokeStyle = '#000000';
+  ctx.strokeText(wm.text, x, y);
+  ctx.fillStyle = '#ffffff';
+  ctx.fillText(wm.text, x, y);
   ctx.restore();
   ctx.globalAlpha = 1;
 }

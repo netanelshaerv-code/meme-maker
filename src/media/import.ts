@@ -28,7 +28,8 @@ async function probeVideoBlob(blob: Blob): Promise<Omit<ProbedMeta, 'name' | 'mi
     if (!track) throw new Error('no video track');
     return {
       kind: 'video',
-      duration: await input.computeDuration(),
+      // The video track's end, not the container's: an AAC tail can run past the last frame.
+      duration: await track.computeDuration(),
       width: await track.getDisplayWidth(),
       height: await track.getDisplayHeight(),
       hasAudio: !!(await input.getPrimaryAudioTrack()),

@@ -33,7 +33,8 @@ test.beforeEach(async ({ page }) => {
 test('imports video with audio', async ({ page }) => {
   const meta = await importFixture(page, 'red', FIX.red);
   expect(meta).toMatchObject({ kind: 'video', width: 1280, height: 720, hasAudio: true });
-  expect(Math.abs(meta.duration - 3)).toBeLessThanOrEqual(0.05);
+  // The video track's length (90 frames), not the container's: the AAC tail ends 8 ms later.
+  expect(Math.abs(meta.duration - 3)).toBeLessThanOrEqual(0.001);
 });
 
 test('downscales 4K', async ({ page }) => {

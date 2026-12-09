@@ -83,7 +83,8 @@ test.beforeEach(async ({ page }) => {
     delete (Navigator.prototype as any).canShare;
   });
   await page.goto('/');
-  await page.waitForFunction(() => !!(window.__mm as any)?.importFiles);
+  // mediabunny is registered a moment later (dynamic import, DEV only).
+  await page.waitForFunction(() => !!(window.__mm as any)?.importFiles && !!(window.__mm as any)?.mediabunny);
 });
 
 test('export produces valid mp4', async ({ page }) => {

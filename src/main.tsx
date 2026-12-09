@@ -1,5 +1,4 @@
 import { render } from 'preact';
-import * as mediabunny from 'mediabunny';
 import { App } from './ui/App';
 import { installDebugApi } from './dev/debugApi';
 import { Compositor } from './render/gl/compositor';
@@ -35,7 +34,11 @@ installDebugApi({
   addText,
   updateText,
   updateClip,
-  mediabunny,
 });
+// e2e re-opens exported files with Mediabunny. DEV only: registering the whole namespace in production
+// would defeat tree-shaking.
+if (import.meta.env.DEV) {
+  void import('mediabunny').then((mediabunny) => installDebugApi({ mediabunny }));
+}
 
 render(<App />, document.getElementById('root')!);

@@ -14,8 +14,6 @@ export interface AudioPlanItem {
 
 const MIX_SAMPLE_RATE = 48000;
 const MIX_CHANNELS = 2;
-/** 3.008 s + 2.005333 s is exactly 240640 samples, but the float product is 240640.00000000003: no extra sample. */
-const SAMPLE_EPSILON = 1e-6;
 
 /** Audible clips (sound track, not muted, volume > 0) plus the audio items, cut so nothing runs past the end. */
 export function planAudio(p: Project, metas: Map<string, MediaMeta>): AudioPlanItem[] {
@@ -63,14 +61,17 @@ export async function loadAudioSegment(blob: Blob, start: number, end: number): 
   }
 }
 
-/** Mixes the plan offline into a 48 kHz stereo buffer `total` seconds long. Null when there is nothing to hear. */
+/**
+ * Mixes the plan offline into a 48 kHz stereo buffer `total` seconds long. The exporter passes a whole number
+ * of frames (frameCount / 30), so the length is exactly frameCount * 1600 samples. Null when there is nothing to hear.
+ */
 export async function renderMix(
   plan: AudioPlanItem[],
   total: number,
   load: (i: AudioPlanItem) => Promise<AudioBuffer | null>,
 ): Promise<AudioBuffer | null> {
   if (plan.length === 0) return null;
-  const length = Math.ceil(total * MIX_SAMPLE_RATE - SAMPLE_EPSILON);
+  const length = Math.round(total * MIX_SAMPLE_RATE);
   const ctx = new OfflineAudioContext(MIX_CHANNELS, length, MIX_SAMPLE_RATE);
   let scheduled = 0;
   for (const item of plan) {

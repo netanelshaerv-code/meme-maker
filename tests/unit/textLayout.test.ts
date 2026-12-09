@@ -134,8 +134,9 @@ describe('renderOverlay', () => {
     expect(calls.indexOf('strokeText')).toBeLessThan(calls.indexOf('fillText'));
   });
   it('draws the watermark with its opacity and restores alpha', () => {
-    const { ctx, alphaAtDraw } = fakeCtx();
+    const { ctx, calls, alphaAtDraw } = fakeCtx();
     renderOverlay(ctx, layout, [], wm, measure);
+    expect(calls.filter((c) => c.endsWith('Text'))).toEqual(['strokeText', 'fillText']); // dark outline under the fill
     expect(alphaAtDraw).toEqual([0.5]);
     expect((ctx as unknown as { globalAlpha: number }).globalAlpha).toBe(1);
   });
