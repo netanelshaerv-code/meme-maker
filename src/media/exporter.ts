@@ -17,6 +17,7 @@ import { resolveScene, type Scene } from '../render/scene';
 import { barTextHeight, type Measure } from '../render/textLayout';
 import { renderOverlay } from '../render/textRaster';
 import { loadAudioSegment, planAudio, renderMix } from './audioMix';
+import { detectEncoderFullRange, setColrFullRange } from './colorRange';
 import { getMediaBlob, getMediaMeta } from './db';
 import { ClipFrameReader } from './frames';
 
@@ -118,6 +119,8 @@ export async function exportProject(
   signal?: AbortSignal,
 ): Promise<Blob> {
   await assertCanEncode();
+  // Measured before the export encoder exists: never two encoders at once on the iPhone.
+  const fullRange = await detectEncoderFullRange();
   const metas = await loadMetas(p);
   const scenes = resolveFrames(p);
   await ensureFontsLoaded();
@@ -178,5 +181,7 @@ export async function exportProject(
   } finally {
     compositor.dispose();
   }
-  return new Blob([target.buffer!], { type: 'video/mp4' });
+  const buffer = target.buffer!;
+  setColrFullRange(new Uint8Array(buffer), fullRange);
+  return new Blob([buffer], { type: 'video/mp4' });
 }

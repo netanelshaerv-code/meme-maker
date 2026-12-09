@@ -10,6 +10,7 @@ import {
 } from 'mediabunny';
 import { newId } from '../model/ids';
 import type { MediaMeta } from '../model/types';
+import { detectEncoderFullRange, setColrFullRange } from './colorRange';
 import { putMediaWithThumb } from './db';
 
 const MAX_LONG_SIDE = 1920;
@@ -80,6 +81,8 @@ export async function downscaleIfNeeded(
   const width = evenSize(meta.width * k);
   const height = evenSize(meta.height * k);
 
+  // Measured before the conversion's encoder exists.
+  const fullRange = await detectEncoderFullRange();
   const input = new Input({ source: new BlobSource(file), formats: ALL_FORMATS });
   try {
     const target = new BufferTarget();
@@ -90,7 +93,9 @@ export async function downscaleIfNeeded(
     });
     if (!conversion.isValid) throw new Error('video cannot be converted on this device');
     await conversion.execute();
-    return { blob: new Blob([target.buffer!], { type: 'video/mp4' }), width, height };
+    const buffer = target.buffer!;
+    setColrFullRange(new Uint8Array(buffer), fullRange);
+    return { blob: new Blob([buffer], { type: 'video/mp4' }), width, height };
   } finally {
     input.dispose();
   }

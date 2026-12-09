@@ -131,6 +131,51 @@ test('first frame layout', async ({ page }) => {
   expect(Math.abs(px.bottom - 1423)).toBeLessThanOrEqual(4);
 });
 
+test('colr full-range flag matches the encoded luma', async ({ page }) => {
+  await buildProject(page, await fixtureFiles(page, ['red', 'green']), true);
+  const r = await page.evaluate(async () => {
+    const mm = window.__mm as any;
+    const detected: boolean = await mm.detectEncoderFullRange();
+    const blob: Blob = await mm.exportProject((window as any).__project, () => {});
+
+    // Flags byte of every 19-byte nclx colr box.
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    const view = new DataView(bytes.buffer);
+    const flags: number[] = [];
+    for (let i = 0; i + 19 <= bytes.length; i++) {
+      if (view.getUint32(i) === 19 && String.fromCharCode(...bytes.subarray(i + 4, i + 12)) === 'colrnclx') {
+        flags.push(bytes[i + 18]);
+      }
+    }
+
+    // Raw luma of the white bar, straight from the decoder (no colour conversion).
+    const { Input, BlobSource, ALL_FORMATS, EncodedPacketSink } = mm.mediabunny;
+    const input = new Input({ source: new BlobSource(blob), formats: ALL_FORMATS });
+    try {
+      const track = await input.getPrimaryVideoTrack();
+      const config = await track.getDecoderConfig();
+      const packet = await new EncodedPacketSink(track).getFirstPacket();
+      const frame = await new Promise<VideoFrame>((resolve, reject) => {
+        const decoder = new VideoDecoder({ output: resolve, error: reject });
+        decoder.configure(config);
+        decoder.decode(packet.toEncodedVideoChunk());
+        decoder.flush().then(() => decoder.close(), reject);
+      });
+      const data = new Uint8Array(frame.allocationSize());
+      const [luma] = await frame.copyTo(data);
+      const result = { detected, flags, format: frame.format, y: data[luma.offset + 60 * luma.stride + 540] };
+      frame.close();
+      return result;
+    } finally {
+      input.dispose();
+    }
+  });
+  expect(r.detected).toBe(true); // Edge encodes canvas frames to full-range YUV
+  expect(r.format).toMatch(/^(I4|NV12)/); // plane 0 is luma
+  expect(r.flags).toHaveLength(1);
+  expect((r.flags[0] & 0x80) !== 0).toBe(r.y >= 245); // flag set <=> white is coded as 255, not 235
+});
+
 test('export without audio', async ({ page }) => {
   await buildProject(page, await fixtureFiles(page, ['yellowImg']), false);
   const info = await exportAndProbe(page);
