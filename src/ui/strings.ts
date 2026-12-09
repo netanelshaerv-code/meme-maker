@@ -16,4 +16,6 @@ export const t = {
   errImport: 'לא הצלחתי לפתוח את הקובץ:', errExport: 'הייצוא נכשל. נסה שוב.',
   exportInterrupted: 'הייצוא נעצר. השאר את האפליקציה פתוחה עד הסוף ונסה שוב.',
   deviceCheck: 'בדיקת מכשיר',
+  runCheck: 'הרץ בדיקה', exportTook: 'זמן ייצוא:', secondsUnit: 'שניות',
+  errSave: 'השמירה נכשלה. נסה שוב.',
 } as const;

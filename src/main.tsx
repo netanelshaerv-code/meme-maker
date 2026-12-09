@@ -1,4 +1,5 @@
 import { render } from 'preact';
+import * as mediabunny from 'mediabunny';
 import { App } from './ui/App';
 import { installDebugApi } from './dev/debugApi';
 import { Compositor } from './render/gl/compositor';
@@ -6,6 +7,10 @@ import { layoutFrame, clipDrawRect } from './render/layout';
 import { IDENTITY_FX } from './render/effects';
 import { importFiles, probeFile } from './media/import';
 import { getMediaBlob, getMediaMeta, getThumb } from './media/db';
+import { exportProject } from './media/exporter';
+import { planAudio } from './media/audioMix';
+import { saveVideo } from './media/share';
+import { addText, appendMedia, createProject, setTransition, updateClip, updateText } from './model/ops';
 import { makeFixture } from './dev/fixtures';
 import './ui/styles.css';
 
@@ -21,6 +26,16 @@ installDebugApi({
   getMediaMeta,
   getMediaBlob,
   getThumb,
+  exportProject,
+  planAudio,
+  saveVideo,
+  createProject,
+  appendMedia,
+  setTransition,
+  addText,
+  updateText,
+  updateClip,
+  mediabunny,
 });
 
 render(<App />, document.getElementById('root')!);

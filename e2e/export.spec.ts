@@ -1,0 +1,173 @@
+import { test, expect, type Page } from '@playwright/test';
+import { FIX, getFixture } from './helpers/fixtures';
+
+interface FileData {
+  fname: string;
+  mimeType: string;
+  b64: string;
+}
+
+interface Probed {
+  type: string;
+  duration: number;
+  width: number;
+  height: number;
+  videoCodec: string;
+  audioCodec: string | null;
+}
+
+async function fixtureFiles(page: Page, names: Array<keyof typeof FIX>): Promise<FileData[]> {
+  const out: FileData[] = [];
+  for (const name of names) {
+    const fx = await getFixture(page, name, FIX[name]);
+    out.push({ fname: fx.name, mimeType: fx.mimeType, b64: fx.buffer.toString('base64') });
+  }
+  return out;
+}
+
+/**
+ * Imports the files in the page and stores a whiteBar project on window.__project. With `full`, the
+ * project is the meme of the brief: whiteFlash between the first two clips, a bar text and a channel name.
+ */
+async function buildProject(page: Page, files: FileData[], full: boolean): Promise<void> {
+  await page.evaluate(
+    async ({ files, full }) => {
+      const mm = window.__mm as any;
+      const asFiles = files.map(
+        (f) => new File([Uint8Array.from(atob(f.b64), (c) => c.charCodeAt(0))], f.fname, { type: f.mimeType }),
+      );
+      const metas = await mm.importFiles(asFiles);
+      const settings = {
+        watermark: { text: full ? '@memes' : '', position: 'bottom-left', opacity: 0.6, enabledByDefault: true },
+        lastStyle: null,
+      };
+      let p = mm.appendMedia(mm.createProject('whiteBar', settings, Date.now()), metas);
+      if (full) {
+        p = mm.updateText(p, p.texts[0].id, { content: 'בדיקה 😭 test' });
+        p = mm.setTransition(p, p.clips[0].id, { type: 'whiteFlash', duration: 0.3, intensity: 1 });
+      }
+      (window as any).__project = p;
+    },
+    { files, full },
+  );
+}
+
+/** Exports window.__project and re-opens the MP4 with Mediabunny in the page. */
+async function exportAndProbe(page: Page): Promise<Probed> {
+  return page.evaluate(async () => {
+    const mm = window.__mm as any;
+    const blob: Blob = await mm.exportProject((window as any).__project, () => {});
+    const { Input, BlobSource, ALL_FORMATS } = mm.mediabunny;
+    const input = new Input({ source: new BlobSource(blob), formats: ALL_FORMATS });
+    try {
+      const video = await input.getPrimaryVideoTrack();
+      const audio = await input.getPrimaryAudioTrack();
+      return {
+        type: blob.type,
+        duration: await input.computeDuration(),
+        width: await video.getDisplayWidth(),
+        height: await video.getDisplayHeight(),
+        videoCodec: video.codec,
+        audioCodec: audio ? audio.codec : null,
+      };
+    } finally {
+      input.dispose();
+    }
+  });
+}
+
+test.beforeEach(async ({ page }) => {
+  // R6: no system share sheet in Edge; saveVideo must take the download path.
+  await page.addInitScript(() => {
+    delete (Navigator.prototype as any).share;
+    delete (Navigator.prototype as any).canShare;
+  });
+  await page.goto('/');
+  await page.waitForFunction(() => !!(window.__mm as any)?.importFiles);
+});
+
+test('export produces valid mp4', async ({ page }) => {
+  await buildProject(page, await fixtureFiles(page, ['red', 'green']), true);
+  const info = await exportAndProbe(page);
+  expect(info.type).toBe('video/mp4');
+  expect(Math.abs(info.duration - 5)).toBeLessThanOrEqual(1 / 30);
+  expect(info).toMatchObject({ width: 1080, height: 1920, videoCodec: 'avc', audioCodec: 'aac' });
+});
+
+test('first frame layout', async ({ page }) => {
+  await buildProject(page, await fixtureFiles(page, ['red', 'green']), true);
+  const px = await page.evaluate(async () => {
+    const mm = window.__mm as any;
+    const blob: Blob = await mm.exportProject((window as any).__project, () => {});
+    const { Input, BlobSource, ALL_FORMATS, CanvasSink } = mm.mediabunny;
+    const input = new Input({ source: new BlobSource(blob), formats: ALL_FORMATS });
+    try {
+      const sink = new CanvasSink(await input.getPrimaryVideoTrack());
+      const { canvas } = await sink.getCanvas(0);
+      const ctx = (canvas as HTMLCanvasElement).getContext('2d')!;
+      const at = (x: number, y: number) => Array.from(ctx.getImageData(x, y, 1, 1).data);
+      const isRed = (x: number, y: number) => {
+        const [r, g] = at(x, y);
+        return r > 200 && g < 60;
+      };
+      let top = -1;
+      let bottom = -1;
+      for (let y = 0; y < 1920; y++) {
+        if (!isRed(540, y)) continue;
+        if (top < 0) top = y;
+        bottom = y;
+      }
+      return { bar: at(540, 40), mid: at(540, 1100), left: isRed(2, 1100), right: isRed(1077, 1100), top, bottom };
+    } finally {
+      input.dispose();
+    }
+  });
+  expect(px.bar.slice(0, 3).every((v) => v >= 245)).toBe(true);
+  expect(px.mid[0]).toBeGreaterThan(200);
+  expect(px.mid[1]).toBeLessThan(60);
+  expect(px.left && px.right).toBe(true); // red fills the width
+  expect(Math.abs(px.top - 816)).toBeLessThanOrEqual(4);
+  expect(Math.abs(px.bottom - 1423)).toBeLessThanOrEqual(4);
+});
+
+test('export without audio', async ({ page }) => {
+  await buildProject(page, await fixtureFiles(page, ['yellowImg']), false);
+  const info = await exportAndProbe(page);
+  expect(info.audioCodec).toBeNull();
+  expect(Math.abs(info.duration - 3)).toBeLessThanOrEqual(1 / 30);
+  expect(info).toMatchObject({ width: 1080, height: 1920, videoCodec: 'avc' });
+});
+
+test('abort', async ({ page }) => {
+  await buildProject(page, await fixtureFiles(page, ['red', 'green']), true);
+  const result = await page.evaluate(async () => {
+    const mm = window.__mm as any;
+    const controller = new AbortController();
+    let last = 0;
+    try {
+      await mm.exportProject(
+        (window as any).__project,
+        (f: number) => {
+          last = f;
+          if (f > 0.2) controller.abort();
+        },
+        controller.signal,
+      );
+      return { name: 'resolved', last };
+    } catch (e) {
+      return { name: (e as Error).name, last };
+    }
+  });
+  expect(result.name).toBe('AbortError');
+  expect(result.last).toBeGreaterThan(0.2);
+  expect(result.last).toBeLessThan(0.3); // stopped at the next frame, not at the end
+});
+
+test('saveVideo downloads when Web Share is unavailable', async ({ page }) => {
+  const download = page.waitForEvent('download');
+  const result = await page.evaluate(() =>
+    (window.__mm as any).saveVideo(new Blob([new Uint8Array([0, 0, 0, 8])], { type: 'video/mp4' }), 'meme.mp4'),
+  );
+  expect(result).toBe('downloaded');
+  expect((await download).suggestedFilename()).toBe('meme.mp4');
+});

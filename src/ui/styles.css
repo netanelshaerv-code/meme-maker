@@ -22,3 +22,7 @@ body {
 }
 
 h1 { margin: 0; padding: 16px; font-size: 24px; }
+
+.device-check button { display: block; margin: 0 16px 16px; padding: 12px 20px; font-size: 18px; }
+.device-check p, .device-check pre { margin: 0 16px 16px; }
+.device-check pre { white-space: pre-wrap; font-size: 12px; }
